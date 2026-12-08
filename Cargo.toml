@@ -1,0 +1,41 @@
+[package]
+name = "rp-capital-overlay"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Lightweight native GTA5RP income overlay (Slint, software renderer)"
+publish = false
+
+[lib]
+name = "overlay"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rp-capital"
+path = "src/main.rs"
+
+[dependencies]
+# Software renderer only: no GPU context, no OpenGL/Skia, redraws only on change.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+global-hotkey = "0.10"
+time = { version = "0.3", default-features = false, features = ["std", "local-offset"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_Security"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

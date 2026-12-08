@@ -1,0 +1,1181 @@
+// RP Capital overlay UI. All state lives in the `Ui` global and is driven from Rust.
+// Panels are created with `if`, so the hidden one does not exist in memory.
+
+import { LineEdit, ComboBox, ScrollView, Slider } from "std-widgets.slint";
+
+export struct HistoryRow {
+    id: int,
+    work: bool,
+    name: string,
+    sub: string,
+    tag: string,
+    time: string,
+    invested: string,
+    income: string,
+    profit: string,
+    tone: int, // 0 muted, 1 green, 2 red
+    shots: bool,
+}
+
+export struct ShotView {
+    caption: string,
+    image: image,
+}
+
+export global Theme {
+    in-out property <color> accent: #ff8b38;
+    in-out property <float> alpha: 0.94;
+    out property <color> panel: #14151a.with-alpha(alpha);
+    out property <color> text: #f5f4f4;
+    out property <color> muted: #91919b;
+    out property <color> dim: #6f707b;
+    out property <color> green: #a2d7a8;
+    out property <color> red: #f08c7e;
+    out property <color> line: #ffffff13;
+    out property <color> card: #ffffff05;
+    out property <color> work: #9d9cdd;
+}
+
+export global Icons {
+    out property <string> close: "M6 6 L18 18 M18 6 L6 18";
+    out property <string> gear: "M12 8.5 A3.5 3.5 0 1 0 12.01 8.5 M12 2 V5 M12 19 V22 M2 12 H5 M19 12 H22 M4.9 4.9 L7 7 M17 17 L19.1 19.1 M4.9 19.1 L7 17 M17 7 L19.1 4.9";
+    out property <string> quick: "M4 4 H20 V20 H4 Z M12 8 V16 M8 12 H16";
+    out property <string> trade: "M4 8 H18 M14 4 L18 8 L14 12 M20 16 H6 M10 12 L6 16 L10 20";
+    out property <string> work: "M4 8 H20 V19 H4 Z M9 8 V5 H15 V8 M4 13 H20";
+    out property <string> overview: "M4 4 H10 V10 H4 Z M14 4 H20 V10 H14 Z M4 14 H10 V20 H4 Z M14 14 H20 V20 H14 Z";
+    out property <string> trend: "M6 18 L18 6 M9 6 H18 V15";
+    out property <string> clock: "M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14";
+    out property <string> goal: "M12 3 A9 9 0 1 0 12.01 3 M12 8 A4 4 0 1 0 12.01 8";
+    out property <string> edit: "M4 20 L8 19 L19 8 L16 5 L5 16 Z";
+    out property <string> image: "M4 5 H20 V19 H4 Z M4 16 L9 11 L13 15 L16 12 L20 16";
+    out property <string> plus: "M12 5 V19 M5 12 H19";
+}
+
+component Icon inherits Path {
+    width: 16px;
+    height: 16px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke-width: 1.7px;
+    fill: transparent;
+}
+
+export global Ui {
+    // 0 hidden, 1 quick entry, 2 analysis
+    in-out property <int> mode;
+    callback request-mode(int);
+    in property <string> hotkey-quick: "F5";
+    in property <string> hotkey-analysis: "F6";
+    in property <string> toast;
+
+    // Quick entry form
+    in-out property <int> entry-type; // 0 trade, 1 work
+    in-out property <int> operation; // 0 purchase, 1 exchange, 2 sale
+    in-out property <string> name;
+    in-out property <string> received-name;
+    in-out property <string> cost;
+    in-out property <string> income;
+    in-out property <int> direction; // 0 none, 1 paid, 2 received
+    in-out property <string> amount;
+    in property <[string]> jobs;
+    in-out property <int> job-index: -1;
+    in-out property <string> level;
+    in-out property <string> work-income;
+    in property <string> job-link: "Список работ · GTA5RP Wiki";
+    in property <string> preview-label;
+    in property <string> preview-amount;
+    in property <int> preview-tone;
+    in property <string> quick-total;
+    in property <image> shot-item;
+    in property <bool> has-shot-item;
+    in property <image> shot-received;
+    in property <bool> has-shot-received;
+    in-out property <int> shot-target;
+    in property <string> data-hint;
+    callback form-edited();
+    callback submit();
+    callback paste-shot(int);
+    callback remove-shot(int);
+    callback open-job-wiki();
+
+    // Analysis
+    in property <string> session-time;
+    in-out property <int> tab; // 0 all, 1 trade, 2 work
+    in-out property <int> period: 1; // 0 session, 1 today, 2 week
+    callback view-changed();
+    in property <string> profit;
+    in property <string> trade-profit;
+    in property <string> work-profit;
+    in property <string> per-hour;
+    in property <string> per-hour-hint;
+    in property <string> deals-text;
+    in property <string> work-text;
+    in property <string> last-hour;
+    in property <int> last-hour-tone;
+    in property <string> chart-title;
+    in property <string> chart-trade: "M0 170 L600 170";
+    in property <string> chart-work: "M0 170 L600 170";
+    in property <string> chart-area: "M0 170 L600 170 Z";
+    in property <[string]> y-labels;
+    in property <[string]> x-labels;
+    in property <[HistoryRow]> history;
+    in property <int> history-count;
+    in property <string> history-title;
+    in-out property <int> confirm-delete: -1;
+    callback delete-entry(int);
+    callback show-shots(int);
+    in property <string> shots-title;
+    in property <[ShotView]> shots;
+    callback close-shots();
+
+    // Goal
+    in property <string> goal-name;
+    in property <string> goal-percent;
+    in property <float> goal-progress;
+    in property <string> goal-balance;
+    in property <string> goal-target;
+    in property <string> goal-remaining;
+    in property <string> goal-eta;
+    in-out property <bool> goal-editing;
+    in-out property <string> goal-name-input;
+    in-out property <string> goal-target-input;
+    in-out property <string> goal-balance-input;
+    callback edit-goal();
+    callback save-goal();
+
+    // Settings
+    in-out property <bool> settings-open;
+    in-out property <float> opacity-percent: 94;
+    in property <[color]> accents;
+    in-out property <int> accent-index;
+    callback appearance-changed();
+    in-out property <string> hotkey-quick-input;
+    in-out property <string> hotkey-analysis-input;
+    in property <string> hotkey-error;
+    callback edit-hotkeys();
+    callback save-hotkeys();
+    callback quit();
+}
+
+component Clickable inherits TouchArea {
+    mouse-cursor: pointer;
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> active;
+    in property <length> font-size: 12px;
+    callback clicked;
+    min-height: 34px;
+    horizontal-stretch: 1;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: active ? Theme.accent.with-alpha(0.18) : transparent;
+    background: active ? Theme.accent.with-alpha(0.09) : (ta.has-hover ? #ffffff0a : transparent);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 7px;
+        if root.icon != "": VerticalLayout {
+            alignment: center;
+            Icon { commands: root.icon; stroke: root.active ? Theme.accent : Theme.muted; width: 15px; height: 15px; }
+        }
+        Text {
+            text: root.text;
+            color: root.active ? Theme.accent : Theme.muted;
+            font-size: root.font-size;
+            vertical-alignment: center;
+        }
+    }
+    ta := Clickable {
+        clicked => { root.clicked(); }
+    }
+}
+
+component Segmented inherits Rectangle {
+    background: #0c0d1288;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 4px;
+        @children
+    }
+}
+
+component PrimaryButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 44px;
+    border-radius: 5px;
+    background: ta.has-hover ? Theme.accent.brighter(0.12) : Theme.accent;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { clicked(); } }
+    Text {
+        text: root.text;
+        color: #25170e;
+        font-weight: 800;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := Clickable {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <color> text-color: Theme.muted;
+    in property <length> font-size: 11px;
+    in property <TextHorizontalAlignment> align: left;
+    callback clicked;
+    min-height: 26px;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    Text {
+        width: 100%;
+        text: root.text;
+        color: ta.has-hover ? root.text-color.brighter(0.3) : root.text-color;
+        font-size: root.font-size;
+        horizontal-alignment: root.align;
+        vertical-alignment: center;
+    }
+    ta := Clickable {
+        clicked => { root.clicked(); }
+    }
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    background: active ? Theme.accent.with-alpha(0.12) : (ta.has-hover ? #ffffff0d : transparent);
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        commands: root.icon;
+        stroke: root.active ? Theme.accent : #a0a0aa;
+    }
+    ta := Clickable {
+        clicked => { root.clicked(); }
+    }
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    callback edited;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    Text {
+        text: root.label;
+        color: #a6a6b0;
+        font-size: 12px;
+    }
+    LineEdit {
+        text <=> root.text;
+        placeholder-text: root.placeholder;
+        edited => { root.edited(); }
+    }
+}
+
+component Logo inherits Rectangle {
+    width: 34px;
+    height: 34px;
+    border-radius: 7px;
+    background: Theme.accent.with-alpha(0.09);
+    Text {
+        text: "R₽";
+        color: Theme.accent;
+        font-weight: 800;
+        font-italic: true;
+        font-size: 14px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Header inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    height: 64px;
+    background: #ffffff03;
+    HorizontalLayout {
+        padding-left: 22px;
+        padding-right: 14px;
+        spacing: 12px;
+        alignment: stretch;
+        VerticalLayout {
+            alignment: center;
+            Logo { }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.text;
+                font-weight: 700;
+                font-size: 14px;
+            }
+            Text {
+                text: root.subtitle;
+                color: Theme.muted;
+                font-size: 11px;
+            }
+        }
+        @children
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line;
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+component Card inherits Rectangle {
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: Theme.card;
+}
+
+component ShotSlot inherits VerticalLayout {
+    in property <string> label;
+    in property <image> shot;
+    in property <bool> has-shot;
+    in property <bool> selected;
+    callback paste;
+    callback remove;
+    spacing: 6px;
+    horizontal-stretch: 1;
+    Text {
+        text: root.label;
+        color: #a6a6b0;
+        font-size: 11px;
+    }
+    Rectangle {
+        height: 104px;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: root.selected || ta.has-hover ? Theme.accent : #ffffff24;
+        background: root.selected ? Theme.accent.with-alpha(0.03) : #ffffff04;
+        clip: true;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-action-default => { root.paste(); }
+        if root.has-shot: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.shot;
+            image-fit: contain;
+        }
+        if !root.has-shot: VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                alignment: center;
+                Icon { commands: Icons.plus; stroke: Theme.accent; width: 22px; height: 22px; }
+            }
+            Text {
+                text: "Вставить из буфера";
+                color: #9b9ba5;
+                font-size: 11px;
+                horizontal-alignment: center;
+            }
+            Text {
+                text: "Win+Shift+S, затем клик или Ctrl+V";
+                color: #73737f;
+                font-size: 9px;
+                horizontal-alignment: center;
+            }
+        }
+        ta := Clickable {
+            clicked => { root.paste(); }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        height: 22px;
+        if root.has-shot: TextButton {
+            text: "Удалить";
+            text-color: Theme.red;
+            font-size: 10px;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+component Hint inherits Text {
+    color: #878794;
+    font-size: 11px;
+    wrap: word-wrap;
+}
+
+component TradeFields inherits VerticalLayout {
+    spacing: 14px;
+    Segmented {
+        Chip { text: "Покупка"; active: Ui.operation == 0; clicked => { Ui.operation = 0; Ui.form-edited(); } }
+        Chip { text: "Обмен"; active: Ui.operation == 1; clicked => { Ui.operation = 1; Ui.form-edited(); } }
+        Chip { text: "Продажа"; active: Ui.operation == 2; clicked => { Ui.operation = 2; Ui.form-edited(); } }
+    }
+    Field {
+        label: Ui.operation == 1 ? "Что отдал" : Ui.operation == 2 ? "Что продал" : "Что купил";
+        placeholder: "Например, Karin Sultan";
+        text <=> Ui.name;
+        edited => { Ui.form-edited(); }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        ShotSlot {
+            label: Ui.operation == 1 ? "Что отдал" : Ui.operation == 2 ? "Скриншот продажи" : "Скриншот покупки";
+            shot: Ui.shot-item;
+            has-shot: Ui.has-shot-item;
+            selected: Ui.operation == 1 && Ui.shot-target == 0;
+            paste => { Ui.shot-target = 0; Ui.paste-shot(0); }
+            remove => { Ui.remove-shot(0); }
+        }
+        if Ui.operation == 1: ShotSlot {
+            label: "Что получил взамен";
+            shot: Ui.shot-received;
+            has-shot: Ui.has-shot-received;
+            selected: Ui.shot-target == 1;
+            paste => { Ui.shot-target = 1; Ui.paste-shot(1); }
+            remove => { Ui.remove-shot(1); }
+        }
+    }
+    if Ui.operation == 1: Field {
+        label: "На что обменял";
+        placeholder: "Например, Obey Tailgater";
+        text <=> Ui.received-name;
+        edited => { Ui.form-edited(); }
+    }
+    if Ui.operation != 1: HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: Ui.operation == 2 ? "Себестоимость, $" : "Купил за, $";
+            placeholder: "0";
+            text <=> Ui.cost;
+            edited => { Ui.form-edited(); }
+        }
+        if Ui.operation == 2: Field {
+            label: "Продал за, $";
+            placeholder: "0";
+            text <=> Ui.income;
+            edited => { Ui.form-edited(); }
+        }
+    }
+    if Ui.operation == 1: VerticalLayout {
+        spacing: 6px;
+        Text { text: "Доплата"; color: #a6a6b0; font-size: 12px; }
+        Segmented {
+            Chip { text: "Без доплаты"; font-size: 11px; active: Ui.direction == 0; clicked => { Ui.direction = 0; Ui.form-edited(); } }
+            Chip { text: "Я доплатил"; font-size: 11px; active: Ui.direction == 1; clicked => { Ui.direction = 1; Ui.form-edited(); } }
+            Chip { text: "Мне доплатили"; font-size: 11px; active: Ui.direction == 2; clicked => { Ui.direction = 2; Ui.form-edited(); } }
+        }
+    }
+    if Ui.operation == 1 && Ui.direction != 0: Field {
+        label: "Сумма доплаты, $";
+        placeholder: "0";
+        text <=> Ui.amount;
+        edited => { Ui.form-edited(); }
+    }
+    Hint {
+        text: Ui.operation == 1 ? "Обмен не фиксирует прибыль. Доплата изменяет баланс." : Ui.operation == 2 ? "Укажи полную себестоимость, включая доплаты при обмене." : "Покупка учитывается как расход. Прибыль появится при продаже.";
+    }
+}
+
+component WorkFields inherits VerticalLayout {
+    spacing: 14px;
+    VerticalLayout {
+        spacing: 6px;
+        Text { text: "Тип работы"; color: #a6a6b0; font-size: 12px; }
+        ComboBox {
+            model: Ui.jobs;
+            current-index <=> Ui.job-index;
+            selected => { Ui.form-edited(); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Field {
+            label: "Уровень работы";
+            placeholder: "Например, 3";
+            text <=> Ui.level;
+            edited => { Ui.form-edited(); }
+        }
+        Field {
+            label: "Получил, $";
+            placeholder: "0";
+            text <=> Ui.work-income;
+            edited => { Ui.form-edited(); }
+        }
+    }
+    Hint { text: "Укажи уровень навыка работы, а не уровень персонажа."; }
+    TextButton {
+        text: Ui.job-link;
+        text-color: #d8a078;
+        font-size: 10px;
+        clicked => { Ui.open-job-wiki(); }
+    }
+}
+
+component QuickPanel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: #ffffff20;
+    clip: true;
+    VerticalLayout {
+        Header {
+            title: "Быстрая запись";
+            subtitle: "Сделки и заработок в одном месте.";
+            VerticalLayout {
+                alignment: center;
+                IconButton { icon: Icons.close; label: "Скрыть"; clicked => { Ui.request-mode(0); } }
+            }
+        }
+        Rectangle {
+            background: #17181e;
+            HorizontalLayout {
+                padding: 9px;
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 8px;
+                Chip { icon: Icons.trade; text: "Перекупство"; font-size: 13px; active: Ui.entry-type == 0; clicked => { Ui.entry-type = 0; Ui.form-edited(); } }
+                Chip { icon: Icons.work; text: "Работа"; font-size: 13px; active: Ui.entry-type == 1; clicked => { Ui.entry-type = 1; Ui.form-edited(); } }
+            }
+        }
+        Divider { }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 20px;
+                padding-top: 16px;
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 4px;
+                    Text { text: "ПРИБЫЛЬ ЗА СЕССИЮ"; color: #92929b; font-size: 10px; letter-spacing: 1.5px; }
+                    Text { text: Ui.quick-total; color: Theme.accent; font-size: 27px; font-weight: 800; }
+                }
+                Divider { }
+                if Ui.entry-type == 0: TradeFields { }
+                if Ui.entry-type == 1: WorkFields { }
+                HorizontalLayout {
+                    Text { text: Ui.preview-label; color: Theme.muted; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text {
+                        text: Ui.preview-amount;
+                        font-size: 17px;
+                        font-weight: 700;
+                        color: Ui.preview-tone == 2 ? Theme.red : Theme.green;
+                    }
+                }
+                PrimaryButton {
+                    text: "＋ " + (Ui.entry-type == 1 ? "Записать доход" : Ui.operation == 1 ? "Записать обмен" : Ui.operation == 2 ? "Записать продажу" : "Записать покупку");
+                    clicked => { Ui.submit(); }
+                }
+                TextButton {
+                    text: "Открыть аналитику  [" + Ui.hotkey-analysis + "]";
+                    align: center;
+                    clicked => { Ui.request-mode(2); }
+                }
+                Text {
+                    text: Ui.data-hint;
+                    color: #63636f;
+                    font-size: 9px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+component StatCard inherits Card {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> value;
+    in property <string> sub;
+    in property <bool> primary;
+    horizontal-stretch: 1;
+    background: primary ? @linear-gradient(120deg, Theme.accent.with-alpha(0.1) 0%, Theme.accent.with-alpha(0.02) 100%) : Theme.card;
+    border-color: primary ? Theme.accent.with-alpha(0.24) : Theme.line;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            Text { text: root.label; color: #aaa9b1; font-size: 11px; horizontal-stretch: 1; }
+            Icon { commands: root.icon; stroke: root.primary ? Theme.accent : #85858e; }
+        }
+        Text { text: root.value; color: Theme.text; font-size: 24px; font-weight: 800; }
+        Text { text: root.sub; color: Theme.muted; font-size: 10px; }
+    }
+}
+
+component ChartCard inherits Card {
+    horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        HorizontalLayout {
+            VerticalLayout {
+                spacing: 4px;
+                horizontal-stretch: 1;
+                Text { text: Ui.chart-title; color: Theme.text; font-size: 13px; font-weight: 700; }
+                Text { text: "Накопленная прибыль за период"; color: #777883; font-size: 10px; }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: end;
+                Rectangle { width: 6px; height: 6px; y: 8px; border-radius: 3px; background: Theme.accent; }
+                Text { text: "Перекуп"; color: #aaa9b1; font-size: 10px; }
+                Rectangle { width: 6px; }
+                Rectangle { width: 6px; height: 6px; y: 8px; border-radius: 3px; background: Theme.work; }
+                Text { text: "Работы"; color: #aaa9b1; font-size: 10px; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            vertical-stretch: 1;
+            min-height: 120px;
+            VerticalLayout {
+                width: 36px;
+                alignment: space-between;
+                for label in Ui.y-labels: Text { text: label; color: #777782; font-size: 9px; }
+            }
+            plot := Rectangle {
+                for i in 5: Rectangle {
+                    y: plot.height * (10 + i * 40) / 170 - 0.5px;
+                    height: 1px;
+                    background: #ffffff09;
+                }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 600;
+                    viewbox-height: 170;
+                    commands: Ui.chart-area;
+                    fill: @linear-gradient(180deg, Theme.accent.with-alpha(0.22) 0%, Theme.accent.with-alpha(0) 100%);
+                    opacity: Ui.tab == 2 ? 0 : 1;
+                }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 600;
+                    viewbox-height: 170;
+                    commands: Ui.chart-trade;
+                    stroke: Theme.accent;
+                    stroke-width: 2.5px;
+                    opacity: Ui.tab == 2 ? 0.12 : 1;
+                }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 600;
+                    viewbox-height: 170;
+                    commands: Ui.chart-work;
+                    stroke: Theme.work;
+                    stroke-width: 2px;
+                    opacity: Ui.tab == 1 ? 0.12 : 1;
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-left: 42px;
+            alignment: space-between;
+            for label in Ui.x-labels: Text { text: label; color: #777782; font-size: 9px; }
+        }
+        Divider { }
+        HorizontalLayout {
+            Text { text: "За последний час"; color: Theme.muted; font-size: 10px; horizontal-stretch: 1; }
+            Text {
+                text: Ui.last-hour;
+                color: Ui.last-hour-tone == 2 ? Theme.red : Theme.green;
+                font-size: 11px;
+                font-weight: 700;
+            }
+        }
+    }
+}
+
+component GoalCard inherits Card {
+    width: 280px;
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        HorizontalLayout {
+            Text { text: "Твоя цель"; color: Theme.text; font-size: 13px; font-weight: 700; horizontal-stretch: 1; }
+            Icon { commands: Icons.goal; stroke: Theme.accent; width: 18px; height: 18px; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            Text { text: Ui.goal-name; color: Theme.text; font-size: 12px; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+            Text { text: Ui.goal-percent; color: Theme.accent; font-size: 12px; font-weight: 700; }
+        }
+        Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: #ffffff0a;
+            clip: true;
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(Ui.goal-progress, 0, 1);
+                background: Theme.accent;
+            }
+        }
+        HorizontalLayout {
+            Text { text: Ui.goal-balance; color: Theme.text; font-size: 15px; font-weight: 700; horizontal-stretch: 1; }
+            Text { text: "из " + Ui.goal-target; color: #81818c; font-size: 10px; vertical-alignment: center; }
+        }
+        HorizontalLayout {
+            Text { text: "Осталось"; color: Theme.muted; font-size: 10px; horizontal-stretch: 1; }
+            Text { text: Ui.goal-remaining; color: #dedce0; font-size: 10px; font-weight: 700; }
+        }
+        HorizontalLayout {
+            Text { text: "При текущем темпе"; color: Theme.muted; font-size: 10px; horizontal-stretch: 1; }
+            Text { text: Ui.goal-eta; color: #dedce0; font-size: 10px; font-weight: 700; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        TextButton { text: "Изменить цель"; clicked => { Ui.edit-goal(); } }
+    }
+}
+
+component Cell inherits Text {
+    preferred-width: 0px;
+    min-width: 0px;
+    color: #b0afb8;
+    font-size: 11px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component HistoryLine inherits Rectangle {
+    in property <HistoryRow> item;
+    height: 44px;
+    HorizontalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            horizontal-stretch: 3;
+            preferred-width: 0px;
+            min-width: 0px;
+            spacing: 10px;
+            Rectangle {
+                width: 28px;
+                height: 28px;
+                y: 8px;
+                border-radius: 5px;
+                background: root.item.work ? #9d9cdd12 : Theme.accent.with-alpha(0.06);
+                Icon {
+                    x: 6px;
+                    y: 6px;
+                    commands: root.item.work ? Icons.work : Icons.trade;
+                    stroke: root.item.work ? #a5a5cb : #cba17a;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                Text { text: root.item.name; color: #e9e7eb; font-size: 11px; font-weight: 600; overflow: elide; }
+                if root.item.sub != "": Text { text: root.item.sub; color: Theme.muted; font-size: 10px; overflow: elide; }
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            min-width: 0px;
+            alignment: start;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: root.item.work ? #9d9cdd20 : Theme.accent.with-alpha(0.09);
+                    background: root.item.work ? #9d9cdd09 : Theme.accent.with-alpha(0.04);
+                    HorizontalLayout {
+                        padding: 3px;
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        Text { text: root.item.tag; color: root.item.work ? #b6b4d4 : #d0a47e; font-size: 9px; }
+                    }
+                }
+            }
+        }
+        Cell { text: root.item.time; horizontal-stretch: 1; }
+        Cell { text: root.item.invested; horizontal-stretch: 1; }
+        Cell { text: root.item.income; horizontal-stretch: 1; }
+        Cell {
+            text: root.item.profit;
+            horizontal-stretch: 1;
+            horizontal-alignment: right;
+            font-weight: 700;
+            color: root.item.tone == 2 ? Theme.red : root.item.tone == 1 ? Theme.green : Theme.muted;
+        }
+        HorizontalLayout {
+            width: 96px;
+            alignment: end;
+            spacing: 2px;
+            if root.item.shots && Ui.confirm-delete != root.item.id: IconButton {
+                y: 6px;
+                icon: Icons.image;
+                label: "Скриншоты: " + root.item.name;
+                clicked => { Ui.show-shots(root.item.id); }
+            }
+            if Ui.confirm-delete != root.item.id: IconButton {
+                y: 6px;
+                icon: Icons.close;
+                label: "Удалить: " + root.item.name;
+                clicked => { Ui.confirm-delete = root.item.id; }
+            }
+            if Ui.confirm-delete == root.item.id: TextButton {
+                text: "Удалить?";
+                text-color: Theme.red;
+                clicked => { Ui.delete-entry(root.item.id); }
+            }
+            if Ui.confirm-delete == root.item.id: TextButton {
+                text: "Нет";
+                clicked => { Ui.confirm-delete = -1; }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: #ffffff06;
+    }
+}
+
+component HistoryCard inherits VerticalLayout {
+    spacing: 4px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text { text: Ui.history-title; color: Theme.text; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                border-radius: 4px;
+                background: #ffffff09;
+                HorizontalLayout {
+                    padding: 2px;
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    Text { text: Ui.history-count; color: #95959e; font-size: 9px; }
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: Theme.accent.with-alpha(0.15);
+            background: Theme.accent.with-alpha(0.06);
+            width: 150px;
+            height: 30px;
+            TextButton {
+                text: "＋ Добавить  [" + Ui.hotkey-quick + "]";
+                text-color: Theme.accent;
+                align: center;
+                clicked => { Ui.request-mode(1); }
+            }
+        }
+    }
+    HorizontalLayout {
+        height: 32px;
+        spacing: 8px;
+        Cell { text: "ОПЕРАЦИЯ"; horizontal-stretch: 3; font-size: 8px; color: #71717d; letter-spacing: 1px; }
+        Cell { text: "КАТЕГОРИЯ"; horizontal-stretch: 1; font-size: 8px; color: #71717d; letter-spacing: 1px; }
+        Cell { text: "ВРЕМЯ"; horizontal-stretch: 1; font-size: 8px; color: #71717d; letter-spacing: 1px; }
+        Cell { text: "ВЛОЖЕНО"; horizontal-stretch: 1; font-size: 8px; color: #71717d; letter-spacing: 1px; }
+        Cell { text: "ПОЛУЧЕНО"; horizontal-stretch: 1; font-size: 8px; color: #71717d; letter-spacing: 1px; }
+        Cell { text: "ПРИБЫЛЬ"; horizontal-stretch: 1; font-size: 8px; color: #71717d; letter-spacing: 1px; horizontal-alignment: right; }
+        Rectangle { width: 96px; }
+    }
+    Divider { }
+    for row in Ui.history: HistoryLine { item: row; }
+    if Ui.history.length == 0: Text {
+        height: 70px;
+        text: "Пока нет записей. Нажми " + Ui.hotkey-quick + ", чтобы добавить первую.";
+        color: #9898a4;
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Modal inherits Rectangle {
+    background: #000000a0;
+    TouchArea { }
+    @children
+}
+
+component GoalEditor inherits Modal {
+    Rectangle {
+        width: 360px;
+        height: layout.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: #1b1c23;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: #ffffff25;
+        layout := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            Text { text: "Твоя следующая цель"; color: Theme.text; font-size: 18px; font-weight: 700; }
+            Field { label: "Название"; text <=> Ui.goal-name-input; }
+            Field { label: "Стоимость, $"; text <=> Ui.goal-target-input; }
+            Field { label: "Текущий баланс, $"; text <=> Ui.goal-balance-input; }
+            PrimaryButton { text: "Сохранить цель"; clicked => { Ui.save-goal(); } }
+            TextButton { text: "Отмена"; align: center; clicked => { Ui.goal-editing = false; } }
+        }
+    }
+}
+
+component ShotsViewer inherits Modal {
+    VerticalLayout {
+        padding: 28px;
+        spacing: 16px;
+        HorizontalLayout {
+            Text { text: Ui.shots-title; color: Theme.text; font-size: 16px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+            IconButton { icon: Icons.close; label: "Закрыть скриншоты"; clicked => { Ui.close-shots(); } }
+        }
+        HorizontalLayout {
+            spacing: 20px;
+            vertical-stretch: 1;
+            for shot in Ui.shots: VerticalLayout {
+                spacing: 10px;
+                horizontal-stretch: 1;
+                Text { text: shot.caption; color: #a6a6b0; font-size: 13px; }
+                Image {
+                    source: shot.image;
+                    image-fit: contain;
+                    vertical-stretch: 1;
+                }
+            }
+        }
+    }
+}
+
+component SettingsPopover inherits Rectangle {
+    width: 280px;
+    height: layout.preferred-height;
+    background: #1b1c23;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: #ffffff20;
+    TouchArea { }
+    layout := VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+        Text { text: "Настройки"; color: Theme.text; font-weight: 700; font-size: 13px; }
+        Text { text: "Непрозрачность панелей: " + round(Ui.opacity-percent) + "%"; color: #a6a6b0; font-size: 11px; }
+        Slider {
+            minimum: 65;
+            maximum: 100;
+            value <=> Ui.opacity-percent;
+            released => { Ui.appearance-changed(); }
+        }
+        Text { text: "Акцент"; color: #a6a6b0; font-size: 11px; }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for swatch[i] in Ui.accents: Rectangle {
+                width: 28px;
+                height: 28px;
+                border-radius: 14px;
+                background: swatch;
+                border-width: Ui.accent-index == i ? 2px : 0px;
+                border-color: #ffffff;
+                accessible-role: button;
+                accessible-label: "Акцент " + (i + 1);
+                accessible-action-default => { Ui.accent-index = i; Ui.appearance-changed(); }
+                Clickable {
+                    clicked => { Ui.accent-index = i; Ui.appearance-changed(); }
+                }
+            }
+        }
+        Divider { }
+        Text { text: "Горячие клавиши"; color: Theme.text; font-weight: 700; font-size: 13px; }
+        Field { label: "Мини-панель"; text <=> Ui.hotkey-quick-input; }
+        Field { label: "Большая панель"; text <=> Ui.hotkey-analysis-input; }
+        Hint { text: "Например: F5, F6, Ctrl+F5, Alt+KeyQ. Esc — скрыть."; font-size: 10px; }
+        if Ui.hotkey-error != "": Text { text: Ui.hotkey-error; color: Theme.red; font-size: 11px; wrap: word-wrap; }
+        PrimaryButton { text: "Сохранить клавиши"; clicked => { Ui.save-hotkeys(); } }
+        Divider { }
+        TextButton { text: "Выйти из оверлея"; text-color: Theme.red; clicked => { Ui.quit(); } }
+    }
+}
+
+component AnalysisPanel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: #ffffff20;
+    clip: true;
+    VerticalLayout {
+        Header {
+            title: "Твой капитал";
+            subtitle: "Каждая сделка имеет значение.";
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                Rectangle { width: 6px; height: 6px; y: 29px; border-radius: 3px; background: #b6d79c; }
+                Text { text: "Сессия"; color: Theme.muted; font-size: 11px; vertical-alignment: center; }
+                Text { text: Ui.session-time; color: #e5e4e6; font-size: 11px; letter-spacing: 1px; vertical-alignment: center; }
+                Rectangle { width: 10px; }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton { icon: Icons.quick; label: "Быстрая запись"; clicked => { Ui.request-mode(1); } }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.gear;
+                        label: "Настройки";
+                        active: Ui.settings-open;
+                        clicked => { Ui.edit-hotkeys(); Ui.settings-open = !Ui.settings-open; }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton { icon: Icons.close; label: "Скрыть"; clicked => { Ui.request-mode(0); } }
+                }
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: 26px;
+                padding-top: 20px;
+                spacing: 16px;
+                HorizontalLayout {
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Text { text: "ФИНАНСЫ ПОД КОНТРОЛЕМ"; color: Theme.muted; font-size: 9px; font-weight: 700; letter-spacing: 2px; }
+                        HorizontalLayout {
+                            alignment: start;
+                            Text { text: "Обзор доходов"; color: Theme.text; font-size: 28px; font-weight: 800; }
+                            Text { text: "."; color: Theme.accent; font-size: 28px; font-weight: 800; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Segmented {
+                            width: 270px;
+                            Chip { text: "Сессия"; font-size: 11px; active: Ui.period == 0; clicked => { Ui.period = 0; Ui.view-changed(); } }
+                            Chip { text: "Сегодня"; font-size: 11px; active: Ui.period == 1; clicked => { Ui.period = 1; Ui.view-changed(); } }
+                            Chip { text: "Неделя"; font-size: 11px; active: Ui.period == 2; clicked => { Ui.period = 2; Ui.view-changed(); } }
+                        }
+                    }
+                }
+                Segmented {
+                    width: 360px;
+                    Chip { icon: Icons.overview; text: "Обзор"; active: Ui.tab == 0; clicked => { Ui.tab = 0; Ui.view-changed(); } }
+                    Chip { icon: Icons.trade; text: "Перекуп"; active: Ui.tab == 1; clicked => { Ui.tab = 1; Ui.view-changed(); } }
+                    Chip { icon: Icons.work; text: "Работы"; active: Ui.tab == 2; clicked => { Ui.tab = 2; Ui.view-changed(); } }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    StatCard { primary: true; label: "Чистая прибыль"; icon: Icons.trend; value: Ui.profit; sub: "Перекуп + работы"; }
+                    StatCard { label: "Прибыль от сделок"; icon: Icons.trade; value: Ui.trade-profit; sub: Ui.deals-text; }
+                    StatCard { label: "Доход от работ"; icon: Icons.work; value: Ui.work-profit; sub: Ui.work-text; }
+                    StatCard { label: "Доход в час"; icon: Icons.clock; value: Ui.per-hour; sub: Ui.per-hour-hint; }
+                }
+                HorizontalLayout {
+                    spacing: 16px;
+                    height: 270px;
+                    ChartCard { }
+                    GoalCard { }
+                }
+                HistoryCard { }
+            }
+        }
+    }
+    if Ui.settings-open: SettingsPopover {
+        x: parent.width - self.width - 16px;
+        y: 60px;
+    }
+    if Ui.goal-editing: GoalEditor { }
+    if Ui.shots.length > 0: ShotsViewer { }
+}
+
+export component OverlayWindow inherits Window {
+    title: "RP Capital";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: "Segoe UI";
+    preferred-width: 1120px;
+    preferred-height: 860px;
+    forward-focus: keys;
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                if (Ui.shots.length > 0) {
+                    Ui.close-shots();
+                } else if (Ui.goal-editing) {
+                    Ui.goal-editing = false;
+                } else {
+                    Ui.request-mode(0);
+                }
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М")
+                    && Ui.mode == 1 && Ui.entry-type == 0) {
+                Ui.paste-shot(Ui.shot-target);
+                return accept;
+            }
+            reject
+        }
+
+        if Ui.mode == 1: QuickPanel { width: root.width; height: root.height; }
+        if Ui.mode == 2: AnalysisPanel { width: root.width; height: root.height; }
+    }
+
+    if Ui.toast != "": Rectangle {
+        x: (root.width - self.width) / 2;
+        y: 16px;
+        width: min(root.width - 32px, toast-text.preferred-width + 48px);
+        height: toast-text.preferred-height + 28px;
+        background: #202c23;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: #a2d7a830;
+        toast-text := Text {
+            width: parent.width - 48px;
+            text: Ui.toast;
+            color: #c2e6c7;
+            font-size: 12px;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+    }
+}
